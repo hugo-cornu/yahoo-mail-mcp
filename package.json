@@ -2,6 +2,24 @@
   "name": "yahoo-mail-mcp",
   "version": "0.1.0",
   "description": "MCP server for Yahoo Mail over IMAP (read, triage, drafts — no sending)",
+  "license": "MIT",
+  "author": "Hugo Cornu",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hugo-cornu/yahoo-mail-mcp.git"
+  },
+  "homepage": "https://github.com/hugo-cornu/yahoo-mail-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/hugo-cornu/yahoo-mail-mcp/issues"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "yahoo-mail",
+    "imap",
+    "email",
+    "claude"
+  ],
   "type": "module",
   "bin": {
     "yahoo-mail-mcp": "src/server.js"

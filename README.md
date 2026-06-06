@@ -1,65 +1,108 @@
 # yahoo-mail-mcp
 
-Serveur MCP pour Yahoo Mail via IMAP. Lecture, recherche, tri, labels/dossiers, corbeille,
-suppression définitive (avec garde-fou), création de brouillons. **N'envoie jamais d'email.**
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](package.json)
+[![MCP](https://img.shields.io/badge/MCP-server-blue.svg)](https://modelcontextprotocol.io)
 
-## Pourquoi IMAP ?
+MCP server for Yahoo Mail over IMAP. Read, search, triage, folders/labels, trash,
+permanent deletion (with a safety guard), and draft creation. **Never sends email.**
 
-Yahoo n'a pas d'API REST publique pour le mail et l'OAuth mail est fermé aux développeurs
-individuels. La voie officielle est IMAP (`imap.mail.yahoo.com:993`) avec un **mot de passe
-d'application**.
+Works with Claude Code, Claude Desktop, and any MCP-compatible client.
+
+## Why IMAP?
+
+Yahoo has no public REST API for mail, and mail OAuth is closed to individual
+developers. The official path is IMAP (`imap.mail.yahoo.com:993`) with an
+**app password**.
 
 ## Setup
 
+### 1. Get a Yahoo app password
+
+- Enable two-step verification on your Yahoo account (required)
+- Go to **Account → Security → "Generate app password"** and copy the 16 characters
+
+### 2. Store the password securely
+
+On macOS, store it in the Keychain (never in plain-text config):
+
 ```bash
-# 1. Yahoo : activer la validation en 2 étapes (obligatoire), puis
-#    Compte → Sécurité → "Générer un mot de passe d'application" → copier les 16 caractères.
-
-# 2. Stocker le mot de passe dans le Keychain macOS (jamais en clair dans une config)
-security add-generic-password -s yahoo-mail-mcp -a "<email-yahoo>" -w "<app-password>"
-
-# 3. Installer les dépendances
-cd ~/Tools/yahoo-mail-mcp && npm install
-
-# 4. Enregistrer dans Claude Code (scope user → disponible partout)
-claude mcp add --scope user yahoo-mail --env YAHOO_USER=<email-yahoo> \
-  -- node /Users/hugocornu/Tools/yahoo-mail-mcp/src/server.js
-
-# 5. Vérifier
-claude mcp list   # yahoo-mail doit apparaître "connected"
+security add-generic-password -s yahoo-mail-mcp -a "<your-yahoo-email>" -w "<app-password>"
 ```
 
-## Outils exposés (11)
+On other platforms, set the `YAHOO_APP_PASSWORD` environment variable instead
+(the Keychain lookup is tried first, then this fallback).
 
-| Outil | Type | Description |
+### 3. Install
+
+```bash
+git clone https://github.com/hugo-cornu/yahoo-mail-mcp.git
+cd yahoo-mail-mcp
+npm install
+```
+
+### 4. Register with your MCP client
+
+**Claude Code** (user scope → available everywhere):
+
+```bash
+claude mcp add --scope user yahoo-mail --env YAHOO_USER=<your-yahoo-email> \
+  -- node /path/to/yahoo-mail-mcp/src/server.js
+
+claude mcp list   # yahoo-mail should show as "connected"
+```
+
+**Claude Desktop** — add to `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "yahoo-mail": {
+      "command": "node",
+      "args": ["/path/to/yahoo-mail-mcp/src/server.js"],
+      "env": { "YAHOO_USER": "<your-yahoo-email>" }
+    }
+  }
+}
+```
+
+## Tools (11)
+
+| Tool | Type | Description |
 |---|---|---|
-| `list_folders` | lecture | Dossiers + rôles (spam Yahoo = "Bulk Mail") |
-| `mailbox_stats` | lecture | Compteurs messages/non-lus par dossier |
-| `search_emails` | lecture | Recherche par dossier/from/subject/unseen/dates, paginée, récents d'abord |
-| `read_email` | lecture | Headers + corps texte, pièces jointes listées (non téléchargées) |
-| `mark_read` / `mark_unread` | écriture | Flag `\Seen` en batch |
-| `move_emails` | écriture | Déplacement batch (archive, spam, dossier custom) |
-| `create_folder` | écriture | Création de dossier |
-| `trash_emails` | écriture | Vers la corbeille (récupérable ~30 j) |
-| `delete_emails` | **destructif** | Suppression définitive — exige `confirm: true` |
-| `create_draft` | écriture | Brouillon dans Drafts (aucun envoi possible) |
+| `list_folders` | read | Folders + roles (Yahoo spam = "Bulk Mail") |
+| `mailbox_stats` | read | Message/unread counts per folder |
+| `search_emails` | read | Search by folder/from/subject/unseen/dates, paginated, newest first |
+| `read_email` | read | Headers + text body, attachments listed (not downloaded) |
+| `mark_read` / `mark_unread` | write | Batch `\Seen` flag |
+| `move_emails` | write | Batch move (archive, spam, custom folder) |
+| `create_folder` | write | Create a folder |
+| `trash_emails` | write | Move to Trash (recoverable ~30 days) |
+| `delete_emails` | **destructive** | Permanent deletion — requires `confirm: true` |
+| `create_draft` | write | Draft in Drafts folder (sending is impossible by design) |
 
-## Notes de conception
+## Design notes
 
-- **Une seule connexion IMAP** persistante, opérations sérialisées (mutex) — Yahoo limite à ~3
-  connexions et rate-limite les FETCH en masse (fetch chunké à 50 + retry backoff).
-- **UID par dossier** : les UID de `search_emails` ne valent que pour ce dossier et tant que
-  `uidValidity` ne change pas. Toute opération batch prend `{folder, uids[]}`.
-- Dossiers résolus explicitement via LIST (SPECIAL-USE Yahoo peu fiable) ; les noms de rôle
-  `inbox/sent/drafts/trash/spam/archive` sont acceptés partout.
-- Secret uniquement dans le Keychain (`security find-generic-password` au démarrage).
-  Fallback dev : env `YAHOO_APP_PASSWORD`.
-- Cœur IMAP générique (`connection.js` paramétré par un objet `account`) → multi-comptes
-  possible plus tard.
+- **Single persistent IMAP connection**, serialized operations (mutex) — Yahoo caps
+  at ~3 connections and rate-limits bulk FETCH (fetches are chunked at 50 with
+  exponential-backoff retry).
+- **UIDs are per-folder**: UIDs from `search_emails` are only valid for that folder
+  and while `uidValidity` is unchanged. Every batch operation takes `{folder, uids[]}`.
+- Folders are resolved explicitly via LIST (Yahoo's SPECIAL-USE is unreliable); the
+  role names `inbox/sent/drafts/trash/spam/archive` are accepted everywhere.
+- Secrets live in the macOS Keychain only (`security find-generic-password` at
+  startup). Dev fallback: `YAHOO_APP_PASSWORD` env var.
+- The IMAP core is generic (`connection.js` is parameterized by an `account`
+  object) → multi-account support is possible later.
 
-## Dépannage
+## Troubleshooting
 
-- **Auth échouée** : régénérer l'app password ; le mot de passe normal Yahoo ne marche pas en IMAP.
-- **Rate-limit** : réduire `limit`, réessayer après quelques instants.
-- Inspecter les logs : ils sortent sur stderr (visibles via `claude mcp logs yahoo-mail` ou en
-  lançant `YAHOO_USER=<email> node src/server.js` à la main).
+- **Auth failed**: regenerate the app password; your regular Yahoo password does
+  not work over IMAP.
+- **Rate-limited**: lower `limit`, retry after a moment.
+- **Logs**: written to stderr (view with `claude mcp logs yahoo-mail`, or run
+  `YAHOO_USER=<email> node src/server.js` manually).
+
+## License
+
+[MIT](LICENSE)
