@@ -1,0 +1,19 @@
+{
+  "name": "yahoo-mail-mcp",
+  "version": "0.1.0",
+  "description": "MCP server for Yahoo Mail over IMAP (read, triage, drafts — no sending)",
+  "type": "module",
+  "bin": {
+    "yahoo-mail-mcp": "src/server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.29.0",
+    "imapflow": "^1.3.6",
+    "mailparser": "^3.9.9",
+    "nodemailer": "^6.9.0",
+    "zod": "^3.23.0"
+  }
+}
