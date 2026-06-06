@@ -27,12 +27,18 @@ const ctx = { conn, account };
 const server = new McpServer({ name: 'yahoo-mail-mcp', version: '0.1.0' });
 registerAllTools(server, ctx);
 
-for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.on(signal, async () => {
-    await conn.close().catch(() => {});
-    process.exit(0);
-  });
+async function shutdown() {
+  await conn.close().catch(() => {});
+  process.exit(0);
 }
+
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.on(signal, shutdown);
+}
+// When the MCP client disconnects (stdin closes), the open IMAP socket would
+// otherwise keep the process alive forever.
+process.stdin.on('end', shutdown);
+process.stdin.on('close', shutdown);
 process.on('uncaughtException', (err) => {
   console.error(`[yahoo-mail-mcp] uncaught: ${err.stack || err}`);
 });
